@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 
 from . import DOMAIN
 from .coordinator import ThesslaGreenCoordinator
+from . import optional_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +52,9 @@ async def async_setup_entry(
         RekuperatorErvTrybSelect(coordinator=coordinator, slave=slave),
         RekuperatorKomfortSelect(coordinator=coordinator, slave=slave),
     ])
+
+    # Optional registers (only those the unit answers)
+    async_add_entities(optional_entities.selects(coordinator, slave))
 
 
 class RekuperatorTrybSelect(SelectEntity):

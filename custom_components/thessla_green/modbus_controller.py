@@ -6,6 +6,8 @@ from typing import Dict
 
 from pymodbus.client import AsyncModbusTcpClient
 
+from .optional_registers import OPTIONAL_BLOCKS, SLOW_EVERY
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -15,6 +17,7 @@ class ControllerData:
     input: Dict[int, int] = field(default_factory=dict)
     coil: Dict[int, bool] = field(default_factory=dict)
     update_interval: float = 0.0
+    discrete: Dict[int, bool] = field(default_factory=dict)
 
 
 class ControllerException(Exception):
@@ -50,10 +53,13 @@ class ThesslaGreenModbusController:
         self._input_blocks = [(16, 4), (22, 1)]
         self._coil_blocks = [(9, 3)]
         # Read best-effort: a unit that doesn't have these registers keeps working,
-        # the values are just absent from the data.
-        self._optional_holding_blocks = [
-            (4330, 1),  # bypassMode: actual bypass status
-        ]
+        # the values are just absent from the data. See optional_registers.py.
+        self._optional_blocks = OPTIONAL_BLOCKS
+        self._slow_cache: dict[str, dict[int, int | bool]] = {}
+        self._cycle = 0
+        self._force_slow = True
+        self._dead_blocks: set[tuple[str, int, int]] = set()
+        self._partial_blocks: dict[tuple[str, int, int], list[int]] = {}
 
     async def stop(self):
         async with self._controller_lock:
@@ -115,24 +121,103 @@ class ThesslaGreenModbusController:
                 except Exception as e:
                     raise ControllerException(f"Exception reading coils {start}-{start + count - 1}: {e}") from e
 
-            # Optional holding registers (never fail the update)
-            for start, count in self._optional_holding_blocks:
-                try:
-                    result = await self._client.read_holding_registers(address=start, count=count,
-                                                                       device_id=self._slave)
-                    if result.isError():
-                        continue
-                    for i, val in enumerate(result.registers):
-                        data_holding[start + i] = val
-                except Exception as e:
-                    _LOGGER.debug("Optional holding registers %d-%d not read: %s", start, start + count - 1, e)
+            # Optional registers (never fail the update). Slow blocks (settings, schedule)
+            # are read on the first update, every SLOW_EVERY updates and after a write;
+            # in between their last values are reused.
+            data = {"holding": data_holding, "input": data_input, "coil": data_coil, "discrete": {}}
+            read_slow = self._force_slow or self._cycle % SLOW_EVERY == 0
+            self._cycle += 1
+            if read_slow:
+                self._force_slow = False
+            for table, start, count, slow in self._optional_blocks:
+                if slow and not read_slow:
+                    continue
+                values = await self._read_optional(table, start, count, data[table])
+                if slow:
+                    # keep the last known values if a block times out
+                    self._slow_cache.setdefault(table, {}).update(values)
+                else:
+                    for address, val in values.items():
+                        data[table].setdefault(address, val)
+            for table, values in self._slow_cache.items():
+                for address, val in values.items():
+                    data[table].setdefault(address, val)
 
             return ControllerData(
                 holding=data_holding,
                 input=data_input,
                 coil=data_coil,
-                update_interval=round(self._last_update_interval, 2)
+                update_interval=round(self._last_update_interval, 2),
+                discrete=data["discrete"],
             )
+
+    async def _read_optional(self, table: str, start: int, count: int, known=()) -> dict:
+        """Read a block; if the unit rejects it, fall back to single registers. Never raises.
+
+        Only explicit Modbus error responses ("no such register") are remembered. A timeout
+        or connection problem just skips the block for this update and it is tried again later.
+        """
+        REJECTED = object()
+
+        async def read(address: int, n: int):
+            try:
+                if table == "holding":
+                    r = await self._client.read_holding_registers(address=address, count=n, device_id=self._slave)
+                elif table == "input":
+                    r = await self._client.read_input_registers(address=address, count=n, device_id=self._slave)
+                elif table == "coil":
+                    r = await self._client.read_coils(address=address, count=n, device_id=self._slave)
+                else:
+                    r = await self._client.read_discrete_inputs(address=address, count=n, device_id=self._slave)
+                if r.isError():
+                    return REJECTED
+                if table in ("coil", "discrete"):
+                    return [bool(b) for b in r.bits[:n]]
+                return list(r.registers)
+            except Exception as e:
+                _LOGGER.debug("Optional %s %d-%d not read: %s", table, address, address + n - 1, e)
+                return None
+
+        block = (table, start, count)
+        if block in self._dead_blocks:
+            return {}
+        if block in self._partial_blocks:
+            # Block with gaps: only ask for the registers that answered before.
+            addresses = self._partial_blocks[block]
+        else:
+            values = await read(start, count)
+            if values is None:
+                return {}  # timeout / connection problem: try again next update
+            if values is not REJECTED:
+                return {start + i: v for i, v in enumerate(values)}
+            # Registers the integration already reads are skipped here.
+            addresses = [a for a in range(start, start + count) if a not in known] if count > 1 else []
+        result = {}
+        for address in addresses:
+            single = await read(address, 1)
+            if single is None:
+                return result  # timeout: don't draw conclusions from a half-read block
+            if single is not REJECTED:
+                result[address] = single[0]
+        if block not in self._partial_blocks:
+            if result:
+                self._partial_blocks[block] = sorted(result)
+            else:
+                # The unit doesn't have this block at all: stop asking until the next restart.
+                self._dead_blocks.add(block)
+        return result
+
+    def register_supported(self, table: str, address: int, data: ControllerData) -> bool:
+        """False only if the unit explicitly rejected the register; a timeout counts as supported."""
+        if address in getattr(data, table):
+            return True
+        for block in ((t, s, n) for t, s, n, _ in self._optional_blocks if t == table and s <= address < s + n):
+            if block in self._dead_blocks:
+                return False
+            if block in self._partial_blocks and address not in self._partial_blocks[block]:
+                return False
+            return True
+        return False
 
     async def read_device_info(self) -> Dict[str, str]:
         """Best-effort read of firmware version and serial number.
@@ -185,9 +270,23 @@ class ThesslaGreenModbusController:
                 if result.isError():
                     raise ControllerException(f"Failed to write register {address} with value {value}")
                 _LOGGER.info("Successfully wrote register %d = %s", address, value)
+                self._force_slow = True
                 return True
             except Exception as e:
                 raise ControllerException(f"Exception writing register {address} = {value}: {e}") from e
+
+    async def write_registers(self, address: int, values: list[int]) -> bool:
+        """Write several consecutive holding registers in one request (e.g. the clock)."""
+        async with self._controller_lock:
+            await self._ensure_connected()
+            try:
+                result = await self._client.write_registers(address=address, values=values, device_id=self._slave)
+                if result.isError():
+                    raise ControllerException(f"Failed to write registers {address}: {values}")
+                self._force_slow = True
+                return True
+            except Exception as e:
+                raise ControllerException(f"Exception writing registers {address} = {values}: {e}") from e
 
     async def _ensure_connected(self):
         if self._client.connected:

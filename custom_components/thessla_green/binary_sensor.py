@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 
 from . import DOMAIN
 from .coordinator import ThesslaGreenCoordinator
+from . import optional_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +52,9 @@ async def async_setup_entry(
         ModbusBinarySensor(coordinator=coordinator, slave=slave, **sensor)
         for sensor in BINARY_SENSORS
     ]
+
+    # Optional registers (only those the unit answers)
+    entities.extend(optional_entities.binary_sensors(coordinator, slave))
 
     async_add_entities(entities)
 

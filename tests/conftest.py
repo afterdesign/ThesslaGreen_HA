@@ -14,24 +14,19 @@ pytest_plugins = "pytest_homeassistant_custom_component"
 SLAVE = 10
 
 # Register values taken from a real AirPack⁴ 400v (firmware 4.87.2).
-DEFAULT_INPUT = {
-    # firmware: VERSION_MAJOR, VERSION_MINOR, (day of week), (period), VERSION_PATCH
-    0x0000: 4, 0x0001: 87, 0x0002: 4, 0x0003: 1, 0x0004: 2,
-    # temperatures x0.1 °C: outside, supply, exhaust, after FPX
-    16: 11, 17: 236, 18: 256, 19: 16,
-    # PCB temperature
-    22: 215,
-    # serial number, one byte per register
-    0x0018: 70, 0x0019: 179, 0x001A: 106, 0x001B: 30, 0x001C: 0, 0x001D: 0,
+# BASE_* are the registers the integration has always read; a unit with only these
+# must get exactly the original entity set.
+BASE_INPUT = {
+    16: 11, 17: 236, 18: 256, 19: 16,   # temperatures x0.1 °C: outside, supply, exhaust, after FPX
+    22: 215,                            # ambient (shown as "PCB")
 }
-DEFAULT_HOLDING = {
+BASE_HOLDING = {
     256: 240, 257: 240,             # supply / exhaust flow m3/h
     4192: 0, 4193: 0, 4198: 0,      # FPX flag / mode
     4208: 0, 4209: 1, 4210: 60,     # mode, season (winter), manual speed
     4224: 0,                        # special mode
     4304: 0, 4305: 0,               # ECO/KOMFORT
     4320: 0,                        # bypass function allowed (bypassOff)
-    4330: 0,                        # bypassMode: actual bypass status (optional)
     4387: 1,                        # on/off
     4704: 0, 4711: 2,               # ERV status / mode
     8192: 0, 8193: 0, 8208: 0,      # alarm, error, FPX thermal protection
@@ -39,18 +34,69 @@ DEFAULT_HOLDING = {
     8330: 0, 8331: 0,               # CF failures
     8444: 0,                        # filter change
 }
-DEFAULT_COILS = {9: False, 10: False, 11: True}
+BASE_COILS = {9: False, 10: False, 11: True}
+
+# Optional registers (identity, status, settings, schedule), as read from the same unit.
+EXTRA_INPUT = {
+    0x0000: 4, 0x0001: 87, 0x0004: 2,            # firmware 4.87.2
+    0x0002: 4, 0x0003: 1,                        # schedule: Friday, segment 2
+    0x000E: 8433, 0x000F: 20598,                 # firmware build
+    0x0014: 0, 0x0015: 0,                        # TN2, TZ3
+    0x0018: 70, 0x0019: 179, 0x001A: 106, 0x001B: 30, 0x001C: 0, 0x001D: 0,  # serial
+    0x010F: 1, 0x0110: 60, 0x0111: 60, 0x0112: 240, 0x0113: 240, 0x0114: 10, 0x0115: 102,
+    0x012A: 0,
+}
+EXTRA_HOLDING = {
+    0x0000: 0x2611, 0x0001: 0x2704, 0x0002: 0x2216, 0x0003: 0x2400,   # clock 2026-11-27 22:16:24
+    0x00F0: 0x001E, 0x00F1: 0,
+    0x0500: 2415, 0x0501: 2932, 0x0502: 0, 0x0503: 0,
+    0x1015: 109, 0x1016: 150, 0x1017: 108, 0x1018: 150,
+    0x1073: 60, 0x1074: 36, 0x1075: 36, 0x1076: 0, 0x1077: 0, 0x1078: 40, 0x1079: 60, 0x107A: 100, 0x107B: 0x2352,
+    **{0x1082 + i: v for i, v in enumerate([100, 100, 20, 100, 100, 100, 70, 5, 5, 0, 0, 1, 100, 101])},
+    0x1094: 0, 0x1095: 0x1200,
+    **{0x10A0 + i: v for i, v in enumerate([0, 10, 50, 0, 0, 80, 0, 0, 4, 4, 0, 0x0500, 0x1700, 0x1900, 0x0700, 0])},
+    0x10E1: 28, 0x10E2: 38, 0x10E3: 40,
+    0x10EA: 0,                                   # bypassMode
+    0x10EB: 1, 0x10EC: 50, 0x10ED: 50,
+    0x1102: 400, 0x1103: 400, 0x1104: 110, 0x1105: 110,
+    0x1120: 0,
+    **{0x1FD0 + i: 0 for i in range(8)},
+    0x1FFE: 40, 0x1FFF: 4,
+    **{a: 0 for a in range(0x2000, 0x2021)},
+    **{a: 0 for a in range(0x2063, 0x206B)},
+    0x2098: 0, **{a: 0 for a in range(0x20C6, 0x20CA)}, **{a: 0 for a in range(0x20F9, 0x20FD)},
+    # schedule start times [GGMM]: 06:00, 08:00, 16:00, 22:00; summer Sunday segments 3-4 off
+    **{0x0010 + i: [0x0600, 0x0800, 0x1600, 0x2200][i % 4] for i in range(56)},
+    0x002A: 0xA200, 0x002B: 0xA200,
+    # schedule settings [AATT]: 60 %, 20 °C
+    **{0x0048 + i: 0x3C28 for i in range(56)},
+    # airing start, every 4th register (the ones in between don't exist): 17:45
+    **{0x0080 + d * 4: 0x1745 for d in range(7)},
+    **{0x009C + d * 4: 0x1745 for d in range(7)},
+}
+EXTRA_COILS = {5: False, 6: True, 7: False, 8: False, 12: False, 13: False, 14: False, 15: False}
+EXTRA_DISCRETE = {a: v for a, v in enumerate([1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 1, 0])}
 
 
 @dataclass
 class FakeUnit:
     """State of the simulated recuperator."""
 
-    input: dict[int, int] = field(default_factory=lambda: dict(DEFAULT_INPUT))
-    holding: dict[int, int] = field(default_factory=lambda: dict(DEFAULT_HOLDING))
-    coil: dict[int, bool] = field(default_factory=lambda: dict(DEFAULT_COILS))
+    input: dict[int, int] = field(default_factory=lambda: {**BASE_INPUT, **EXTRA_INPUT})
+    holding: dict[int, int] = field(default_factory=lambda: {**BASE_HOLDING, **EXTRA_HOLDING})
+    coil: dict[int, bool] = field(default_factory=lambda: {**BASE_COILS, **EXTRA_COILS})
+    discrete: dict[int, bool] = field(default_factory=lambda: dict(EXTRA_DISCRETE))
     reachable: bool = True
     writes: list[tuple[int, int]] = field(default_factory=list)
+    reads: int = 0
+    timeouts: set = field(default_factory=set)   # {(table, address)}: next read raises TimeoutError
+
+    def make_minimal(self):
+        """Only the registers the integration has always read."""
+        self.input = dict(BASE_INPUT)
+        self.holding = dict(BASE_HOLDING)
+        self.coil = dict(BASE_COILS)
+        self.discrete = {}
 
 
 class _Result:
@@ -79,7 +125,13 @@ class FakeModbusClient:
         self.connected = False
 
     def _read(self, table, address, count, device_id):
-        if device_id != SLAVE:
+        self.unit.reads += 1
+        name = {id(self.unit.holding): "holding", id(self.unit.input): "input",
+                id(self.unit.coil): "coil", id(self.unit.discrete): "discrete"}[id(table)]
+        if (name, address) in self.unit.timeouts:
+            self.unit.timeouts.discard((name, address))
+            raise TimeoutError("simulated timeout")
+        if device_id != SLAVE or count > 16:
             return _Result(error=True)
         addresses = range(address, address + count)
         if any(a not in table for a in addresses):
@@ -97,6 +149,18 @@ class FakeModbusClient:
     async def read_coils(self, address, count, device_id):
         r = self._read(self.unit.coil, address, count, device_id)
         return r if isinstance(r, _Result) else _Result(bits=r)
+
+    async def read_discrete_inputs(self, address, count, device_id):
+        r = self._read(self.unit.discrete, address, count, device_id)
+        return r if isinstance(r, _Result) else _Result(bits=r)
+
+    async def write_registers(self, address, values, device_id):
+        if device_id != SLAVE:
+            return _Result(error=True)
+        for i, value in enumerate(values):
+            self.unit.writes.append((address + i, value))
+            self.unit.holding[address + i] = value
+        return _Result()
 
     async def write_register(self, address, value, device_id):
         if device_id != SLAVE:

@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 
 from . import DOMAIN
 from .coordinator import ThesslaGreenCoordinator
+from . import optional_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +32,9 @@ async def async_setup_entry(
         ModbusSwitch(coordinator=coordinator, slave=slave, **sw)
         for sw in SWITCHES
     ]
+
+    # Optional registers (only those the unit answers)
+    entities.extend(optional_entities.switches(coordinator, slave))
 
     async_add_entities(entities)
 

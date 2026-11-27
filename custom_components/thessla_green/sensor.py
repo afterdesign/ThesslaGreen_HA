@@ -10,6 +10,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from . import DOMAIN
 from .modbus_controller import ThesslaGreenModbusController
 from .coordinator import ThesslaGreenCoordinator
+from . import optional_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,6 +69,9 @@ async def async_setup_entry(
     # Actual bypass status, only on units that expose it.
     if BYPASS_STATUS_ADDRESS in coordinator.safe_data.holding:
         entities.append(RekuBypassStatusSensor(coordinator=coordinator, slave=slave))
+
+    # Optional registers (only those the unit answers)
+    entities.extend(optional_entities.sensors(coordinator, slave))
 
     async_add_entities(entities)
 

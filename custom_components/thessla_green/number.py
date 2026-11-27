@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 
 from . import DOMAIN
 from .coordinator import ThesslaGreenCoordinator
+from . import optional_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,6 +25,9 @@ async def async_setup_entry(
     async_add_entities([
         RekuperatorPredkoscNumber(coordinator=coordinator, slave=slave)
     ])
+
+    # Optional registers (only those the unit answers)
+    async_add_entities(optional_entities.numbers(coordinator, slave))
 
 
 class RekuperatorPredkoscNumber(NumberEntity):

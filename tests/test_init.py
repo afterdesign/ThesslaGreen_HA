@@ -40,6 +40,8 @@ ORIGINAL_UNIQUE_IDS = {
 ADDED_UNIQUE_IDS = {
     "thessla_binary_sensor_10_10",        # work confirmation output O1 (coil 10)
     "thessla_ambient_temperature_10",     # input 22, ambient temperature (TO)
+    "thessla_opt_out_fan_power_10",       # coil 11 under its documented name
+    "thessla_opt_comfort_status_10",      # 4305, KOMFORT status (already read before)
 }
 OPTIONAL_UNIQUE_IDS = {
     "thessla_bypass_status_10",           # holding 4330, only when the unit has it
@@ -60,7 +62,7 @@ async def test_setup_creates_expected_entities(hass, setup_integration):
     assert entry.state is ConfigEntryState.LOADED
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert {e.unique_id for e in entities} == EXPECTED_UNIQUE_IDS
+    assert EXPECTED_UNIQUE_IDS <= {e.unique_id for e in entities}
 
 
 async def test_device_info_includes_firmware_and_serial(hass, setup_integration):
@@ -76,9 +78,7 @@ async def test_unit_without_identity_registers_works_as_before(
     hass, fake_unit, config_entry
 ):
     """Units without firmware/serial/bypass-status registers keep the original entities."""
-    for address in (0x0000, 0x0001, 0x0004, *range(0x0018, 0x001E)):
-        fake_unit.input.pop(address)
-    fake_unit.holding.pop(4330)
+    fake_unit.make_minimal()
 
     config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(config_entry.entry_id)
@@ -92,6 +92,17 @@ async def test_unit_without_identity_registers_works_as_before(
     assert device.sw_version is None
     assert device.serial_number is None
     assert device.model == "Modbus Rekuperator"
+
+
+async def test_full_unit_adds_optional_entities_without_touching_originals(hass, setup_integration):
+    entities = er.async_entries_for_config_entry(er.async_get(hass), setup_integration.entry_id)
+    ids = {e.unique_id for e in entities}
+    assert EXPECTED_UNIQUE_IDS <= ids
+    optional = {i for i in ids - EXPECTED_UNIQUE_IDS}
+    assert all(i.startswith("thessla_opt_") for i in optional)
+    # 2 seasons x 7 days x 4 segments x (start, intensity, temperature) + 14 airing times
+    assert len([i for i in optional if i.startswith("thessla_opt_schedule_")]) == 168
+    assert len([i for i in optional if i.startswith(("thessla_opt_airing_summer_", "thessla_opt_airing_winter_"))]) == 14
 
 
 async def test_serial_all_zero_is_not_set(hass, fake_unit, config_entry):
