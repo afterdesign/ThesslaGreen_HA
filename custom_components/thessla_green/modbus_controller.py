@@ -117,6 +117,47 @@ class ThesslaGreenModbusController:
                 update_interval=round(self._last_update_interval, 2)
             )
 
+    async def read_device_info(self) -> Dict[str, str]:
+        """Best-effort read of firmware version and serial number.
+
+        Returns only the fields the device answered for; never raises, so units
+        that do not expose these registers keep working as before.
+        """
+        info: Dict[str, str] = {}
+        async with self._controller_lock:
+            try:
+                await self._ensure_connected()
+            except Exception as e:
+                _LOGGER.debug("Device info: connection failed: %s", e)
+                return info
+
+            async def read_input(address: int, count: int):
+                try:
+                    result = await self._client.read_input_registers(
+                        address=address, count=count, device_id=self._slave
+                    )
+                    if result.isError():
+                        return None
+                    return result.registers
+                except Exception as e:
+                    _LOGGER.debug("Device info: reading input %d-%d failed: %s", address, address + count - 1, e)
+                    return None
+
+            # VERSION_MAJOR (0x0000), VERSION_MINOR (0x0001), VERSION_PATCH (0x0004)
+            major_minor = await read_input(0x0000, 2)
+            patch = await read_input(0x0004, 1)
+            if major_minor and patch:
+                info["sw_version"] = f"{major_minor[0]}.{major_minor[1]}.{patch[0]}"
+
+            # SERIAL_NUMBER_1..6 (0x0018-0x001D), one byte per register, shown as "xxxx xxxx xxxx"
+            serial = await read_input(0x0018, 6)
+            if serial and any(serial):
+                hex_str = "".join(f"{v & 0xFF:02x}" for v in serial)
+                info["serial_number"] = " ".join(hex_str[i:i + 4] for i in range(0, len(hex_str), 4))
+
+        _LOGGER.debug("Device info read: %s", info)
+        return info
+
     async def write_register(self, address: int, value: int) -> bool:
         async with self._controller_lock:
             await self._ensure_connected()
