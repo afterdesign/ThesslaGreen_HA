@@ -12,8 +12,8 @@ ACCEPTED_UNITS = {"W", "kW", "watt", "Watt", "KW"}  # dopuszczalne warianty
 class ThesslaGreenOptionsFlowHandler(config_entries.OptionsFlow):
     """Options flow for Thessla Green integration."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
+    # Home Assistant provides self.config_entry itself (assigning it is an error
+    # since HA 2025.12), so no __init__ is needed.
 
     async def async_step_init(self, user_input=None):
         hass: HomeAssistant = self.hass
