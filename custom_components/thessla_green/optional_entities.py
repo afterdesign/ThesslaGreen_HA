@@ -83,7 +83,9 @@ class OptionalSensor(_OptionalEntity, SensorEntity):
         super().__init__(coordinator, slave, d.key, d.name, d.icon, d.category)
         self._d = d
         self._attr_native_unit_of_measurement = d.unit
-        if d.options:
+        if d.kind == "date_packed":
+            self._attr_device_class = SensorDeviceClass.DATE
+        elif d.options:
             self._attr_device_class = SensorDeviceClass.ENUM
             self._attr_options = list(d.options.values())
         elif d.unit == "°C":
@@ -115,6 +117,8 @@ class OptionalSensor(_OptionalEntity, SensorEntity):
         raw = _table(self.coordinator, d.table).get(d.address)
         if raw is None or raw == d.invalid:
             return None
+        if d.kind == "date_packed":
+            return _decode_packed_date(raw)
         if d.kind == "version_hex":
             return f"{raw >> 8}.{raw & 0xFF:02d}" if raw else None
         if d.options:
@@ -123,6 +127,14 @@ class OptionalSensor(_OptionalEntity, SensorEntity):
             raw -= 0x10000
         value = raw * d.scale
         return round(value, d.precision) if d.precision else int(round(value))
+
+
+def _decode_packed_date(raw: int) -> date | None:
+    """Day b0-b4, month b5-b8, year-2000 b9-b15 (e.g. 0x2d62 -> 2022-11-02)."""
+    try:
+        return date(2000 + (raw >> 9), (raw >> 5) & 0x0F, raw & 0x1F) if raw else None
+    except ValueError:
+        return None
 
 
 def _decode_clock(regs: list[int]) -> str | None:

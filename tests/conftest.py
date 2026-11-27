@@ -64,7 +64,10 @@ EXTRA_HOLDING = {
     0x1FFE: 40, 0x1FFF: 4,
     **{a: 0 for a in range(0x2000, 0x2021)},
     **{a: 0 for a in range(0x2063, 0x206B)},
-    0x2098: 0, **{a: 0 for a in range(0x20C6, 0x20CA)}, **{a: 0 for a in range(0x20F9, 0x20FD)},
+    0x2098: 0, **{a: 0 for a in range(0x20C6, 0x20CC)}, **{a: 0 for a in range(0x20F9, 0x20FD)},
+    # AirPack4 table (08.2022): E108, E140-E151, E156/E157, filter wear and change dates
+    0x206B: 0, 0x206C: 0, **{a: 0 for a in range(0x208C, 0x2098)}, 0x2099: 0, 0x209A: 0, 0x209B: 0, 0x209C: 0, 0x209D: 0,
+    0x1182: 10, 0x1183: 63, 0x1234: 14631, 0x1235: 0, 0x1236: 14100,
     # schedule start times [GGMM]: 06:00, 08:00, 16:00, 22:00; summer Sunday segments 3-4 off
     **{0x0010 + i: [0x0600, 0x0800, 0x1600, 0x2200][i % 4] for i in range(56)},
     0x002A: 0xA200, 0x002B: 0xA200,

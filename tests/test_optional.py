@@ -160,3 +160,26 @@ async def test_timeout_during_slow_read_keeps_last_values(hass, setup_integratio
     block = ("holding", 0x1082, 14)
     assert block not in coordinator.controller._dead_blocks
     assert block not in coordinator.controller._partial_blocks
+
+
+async def test_airpack4_filter_registers(hass, setup_integration):
+    assert _state(hass, "sensor", "filter_wear_supply").state == "10"
+    assert _state(hass, "sensor", "filter_wear_exhaust").state == "63"
+    # packed date: day b0-4, month b5-8, year-2000 b9-15
+    assert _state(hass, "sensor", "filter_date_supply").state == "2028-09-07"
+    assert _state(hass, "sensor", "filter_date_exhaust").state == "2027-08-20"
+    assert _state(hass, "binary_sensor", "alarm_f146").state == "off"
+    assert _state(hass, "binary_sensor", "alarm_e203").state == "off"
+    assert _state(hass, "binary_sensor", "alarm_s28").state == "off"
+
+
+@pytest.mark.parametrize(("raw", "heater", "original"), [(0, "off", "on"), (1, "on", "off")])
+async def test_erv_heater_status(hass, fake_unit, config_entry, raw, heater, original):
+    """0x1260 postHeater_on: 1 = heater working. The original entity stays as it was (inverted)."""
+    fake_unit.holding[0x1260] = raw
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _state(hass, "binary_sensor", "erv_heater_active").state == heater
+    entity_id = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, "thessla_binary_sensor_10_4704")
+    assert hass.states.get(entity_id).state == original

@@ -42,6 +42,7 @@ ADDED_UNIQUE_IDS = {
     "thessla_ambient_temperature_10",     # input 22, ambient temperature (TO)
     "thessla_opt_out_fan_power_10",       # coil 11 under its documented name
     "thessla_opt_comfort_status_10",      # 4305, KOMFORT status (already read before)
+    "thessla_opt_erv_heater_active_10",   # 4704 (0x1260) ERV secondary heater, documented logic
 }
 OPTIONAL_UNIQUE_IDS = {
     "thessla_bypass_status_10",           # holding 4330, only when the unit has it

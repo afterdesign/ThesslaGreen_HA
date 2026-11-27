@@ -26,9 +26,10 @@ OPTIONAL_BLOCKS: list[tuple[str, int, int, bool]] = [
     ("holding", 0x2000, 16, False),  # alarms S1..S15
     ("holding", 0x2010, 16, False),  # alarms S16..S31
     ("holding", 0x2020, 1, False),   # alarm S32
-    ("holding", 0x2063, 8, False),   # alarms E99..E106
-    ("holding", 0x2098, 1, False),   # alarm E152
-    ("holding", 0x20C6, 4, False),   # alarms E196..E201
+    ("holding", 0x2063, 10, False),  # alarms E99..E108
+    ("holding", 0x208C, 12, False),  # alarms E140..E151 (AirPack4)
+    ("holding", 0x2098, 6, False),   # alarms E152, E156, E157
+    ("holding", 0x20C6, 6, False),   # alarms E196..E203
     ("holding", 0x20F9, 4, False),   # alarms E249..E252
     ("coil", 0x0005, 11, False),     # relay outputs
     ("discrete", 0x0000, 22, False), # digital inputs
@@ -46,6 +47,8 @@ OPTIONAL_BLOCKS: list[tuple[str, int, int, bool]] = [
     ("holding", 0x1102, 4, True),    # nominal air flows (calibration)
     ("holding", 0x1FD0, 8, True),    # device name
     ("holding", 0x1FFF, 1, True),    # filter type
+    ("holding", 0x1182, 2, True),    # filter wear % (AirPack4)
+    ("holding", 0x1234, 3, True),    # filter change dates (AirPack4)
     # --- weekly schedule, slow ---
     ("holding", 0x0010, 16, True), ("holding", 0x0020, 16, True), ("holding", 0x0030, 16, True),
     ("holding", 0x0040, 16, True), ("holding", 0x0050, 16, True), ("holding", 0x0060, 16, True),
@@ -72,7 +75,7 @@ class SensorDef:
     icon: str | None = None
     invalid: int | None = None
     options: dict[int, str] | None = None   # enum sensor
-    kind: str = "value"                     # value | version_hex | compile | clock | ascii
+    kind: str = "value"                     # value | version_hex | compile | clock | ascii | date_packed
     category: str | None = None
 
 
@@ -165,6 +168,10 @@ SENSORS: list[SensorDef] = [
     SensorDef("nominal_supply_flow_gwc", "Nominalny strumień nawiewu z GWC", "holding", 0x1104, unit="m3/h", icon="mdi:fan", category=DIAG),
     SensorDef("nominal_exhaust_flow_gwc", "Nominalny strumień wywiewu z GWC", "holding", 0x1105, unit="m3/h", icon="mdi:fan", category=DIAG),
     SensorDef("device_name", "Nazwa urządzenia", "holding", 0x1FD0, kind="ascii", icon="mdi:tag", category=DIAG),
+    SensorDef("filter_wear_supply", "Zużycie filtra nawiewnego", "holding", 0x1182, unit=PCT, icon="mdi:air-filter"),
+    SensorDef("filter_wear_exhaust", "Zużycie filtra wywiewnego", "holding", 0x1183, unit=PCT, icon="mdi:air-filter"),
+    SensorDef("filter_date_supply", "Termin wymiany filtra nawiewnego", "holding", 0x1234, kind="date_packed", icon="mdi:calendar-alert"),
+    SensorDef("filter_date_exhaust", "Termin wymiany filtra wywiewnego", "holding", 0x1236, kind="date_packed", icon="mdi:calendar-alert"),
     SensorDef("filter_type", "Typ filtrów", "holding", 0x1FFF, options={1: "presostat", 2: "filtry płaskie", 3: "CleanPad", 4: "CleanPad Pure"}, icon="mdi:air-filter"),
 ]
 
@@ -187,6 +194,7 @@ _ALARMS = {
     0x2018: ("S24", "Uszkodzony czujnik za nagrzewnicą wodną"),
     0x2019: ("S25", "Uszkodzony czujnik temperatury zewnętrznej"),
     0x201A: ("S26", "Uszkodzone czujniki temperatury zewnętrznej i GWC"),
+    0x201C: ("S28", "Awaria układu sterowania nagrzewnicy wtórnej"),
     0x201D: ("S29", "Zbyt wysoka temperatura przed rekuperatorem"),
     0x2020: ("S32", "Brak komunikacji z modułem TG-02"),
     0x2063: ("E99", "Wymagany klucz produktu"),
@@ -197,10 +205,27 @@ _ALARMS = {
     0x2068: ("E104", "Brak odczytu czujnika otoczenia (TO)"),
     0x2069: ("E105", "Brak odczytu czujnika za wymiennikiem kanałowym (TN2)"),
     0x206A: ("E106", "Brak odczytu czujnika GWC (TZ3)"),
+    0x206C: ("E108", "Brak odczytu czujnika za wymiennikiem (TW)"),
+    0x208C: ("E140", "Awaria czujnika CF filtra nawiewnego"),
+    0x208D: ("E141", "Awaria czujnika CF filtra wywiewnego"),
+    0x208E: ("F142", "Brak filtra nawiewnego"),
+    0x208F: ("F143", "Brak filtra wywiewnego"),
+    0x2090: ("E144", "Błąd utrzymania przepływu - wentylator nawiewny"),
+    0x2091: ("E145", "Błąd utrzymania przepływu - wentylator wywiewny"),
+    0x2092: ("F146", "Konieczna wymiana filtra nawiewnego"),
+    0x2093: ("F147", "Konieczna wymiana filtra wywiewnego"),
+    0x2094: ("E148", "Zużycie filtra nawiewnego powyżej granicy"),
+    0x2095: ("E149", "Zużycie filtra wywiewnego powyżej granicy"),
+    0x2096: ("E150", "Konieczna wymiana filtra nawiewnego"),
+    0x2097: ("E151", "Konieczna wymiana filtra wywiewnego"),
     0x2098: ("E152", "Temperatura wywiewu wyższa od maksymalnej"),
+    0x209C: ("E156", "Upłynął czas użytkowania filtra nawiewnego"),
+    0x209D: ("E157", "Upłynął czas użytkowania filtra wywiewnego"),
     0x20C6: ("E196-E199", "Regulacja instalacji / brak komunikacji z CF"),
     0x20C8: ("E200", "Zabezpieczenie termiczne nagrzewnicy elektrycznej w centrali"),
     0x20C9: ("E201", "Zabezpieczenie termiczne nagrzewnicy elektrycznej w kanale"),
+    0x20CA: ("E202", "Awaria układu sterowania nagrzewnicy wtórnej"),
+    0x20CB: ("E203", "Awaria układu sterowania nagrzewnicy wtórnej"),
     0x20F9: ("E249", "Brak komunikacji z modułem Expansion"),
     0x20FA: ("E250", "Wymiana filtrów (bez presostatu)"),
     0x20FB: ("E251", "Wymiana filtra kanałowego"),
@@ -212,6 +237,8 @@ BINARY_SENSORS: list[BinaryDef] = [
 ] + [
     BinaryDef("constant_flow_active", "Constant Flow aktywny", "input", 0x010F, category=None, icon="mdi:fan-auto"),
     BinaryDef("water_removal_active", "Procedura HEWR aktywna", "input", 0x012A, category=None, icon="mdi:water-remove"),
+    # 0x1260 postHeater_on: 1 = ERV secondary heater working (the original "Status ERV" entity shows this inverted)
+    BinaryDef("erv_heater_active", "Nagrzewnica wtórna ERV grzeje", "holding", 0x1260, category=None, device_class="heat", icon="mdi:radiator"),
     BinaryDef("gwc_regeneration", "Regeneracja GWC aktywna", "holding", 0x10AF, category=None, icon="mdi:earth"),
     # relay outputs (coils)
     BinaryDef("out_heater_pump", "Wyjście: pompa obiegowa nagrzewnicy", "coil", 0x0005, icon="mdi:pump"),
