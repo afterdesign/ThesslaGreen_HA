@@ -49,6 +49,11 @@ class ThesslaGreenModbusController:
         ]
         self._input_blocks = [(16, 4), (22, 1)]
         self._coil_blocks = [(9, 3)]
+        # Read best-effort: a unit that doesn't have these registers keeps working,
+        # the values are just absent from the data.
+        self._optional_holding_blocks = [
+            (4330, 1),  # bypassMode: actual bypass status
+        ]
 
     async def stop(self):
         async with self._controller_lock:
@@ -109,6 +114,18 @@ class ThesslaGreenModbusController:
                     _LOGGER.debug("Coils %d-%d read: %s", start, start + count - 1, result.bits)
                 except Exception as e:
                     raise ControllerException(f"Exception reading coils {start}-{start + count - 1}: {e}") from e
+
+            # Optional holding registers (never fail the update)
+            for start, count in self._optional_holding_blocks:
+                try:
+                    result = await self._client.read_holding_registers(address=start, count=count,
+                                                                       device_id=self._slave)
+                    if result.isError():
+                        continue
+                    for i, val in enumerate(result.registers):
+                        data_holding[start + i] = val
+                except Exception as e:
+                    _LOGGER.debug("Optional holding registers %d-%d not read: %s", start, start + count - 1, e)
 
             return ControllerData(
                 holding=data_holding,

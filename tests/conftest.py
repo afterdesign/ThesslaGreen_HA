@@ -30,7 +30,8 @@ DEFAULT_HOLDING = {
     4208: 0, 4209: 1, 4210: 60,     # mode, season (winter), manual speed
     4224: 0,                        # special mode
     4304: 0, 4305: 0,               # ECO/KOMFORT
-    4320: 0,                        # bypass
+    4320: 0,                        # bypass function allowed (bypassOff)
+    4330: 0,                        # bypassMode: actual bypass status (optional)
     4387: 1,                        # on/off
     4704: 0, 4711: 2,               # ERV status / mode
     8192: 0, 8193: 0, 8208: 0,      # alarm, error, FPX thermal protection

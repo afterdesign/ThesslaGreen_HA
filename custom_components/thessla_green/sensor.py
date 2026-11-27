@@ -1,6 +1,6 @@
 from __future__ import annotations
 import logging
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import UnitOfTemperature, UnitOfTime, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -15,14 +15,14 @@ _LOGGER = logging.getLogger(__name__)
 
 SENSORS = [
     # Temperatura
-    {"name": "Rekuperator Temperatura Czerpnia", "address": 16, "input_type": "input", "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
-    {"name": "Rekuperator Temperatura Nawiew", "address": 17, "input_type": "input", "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
-    {"name": "Rekuperator Temperatura Wywiew", "address": 18, "input_type": "input", "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
-    {"name": "Rekuperator Temperatura za FPX", "address": 19, "input_type": "input", "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
-    {"name": "Rekuperator Temperatura PCB", "address": 22, "input_type": "input", "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:cpu-64-bit"},
+    {"name": "Rekuperator Temperatura Czerpnia", "address": 16, "input_type": "input", "invalid_raw": 0x8000, "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
+    {"name": "Rekuperator Temperatura Nawiew", "address": 17, "input_type": "input", "invalid_raw": 0x8000, "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
+    {"name": "Rekuperator Temperatura Wywiew", "address": 18, "input_type": "input", "invalid_raw": 0x8000, "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
+    {"name": "Rekuperator Temperatura za FPX", "address": 19, "input_type": "input", "invalid_raw": 0x8000, "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:thermometer"},
+    {"name": "Rekuperator Temperatura PCB", "address": 22, "input_type": "input", "invalid_raw": 0x8000, "scale": 0.1, "precision": 1, "unit": UnitOfTemperature.CELSIUS, "icon": "mdi:cpu-64-bit"},
     # Przepływy
-    {"name": "Rekuperator Strumień nawiew", "address": 256, "input_type": "holding", "scale": 1, "precision": 1, "unit": "m3/h", "icon": "mdi:fan"},
-    {"name": "Rekuperator Strumień wywiew", "address": 257, "input_type": "holding", "scale": 1, "precision": 1, "unit": "m3/h", "icon": "mdi:fan"},
+    {"name": "Rekuperator Strumień nawiew", "address": 256, "input_type": "holding", "invalid_raw": 0xFFFF, "scale": 1, "precision": 1, "unit": "m3/h", "icon": "mdi:fan"},
+    {"name": "Rekuperator Strumień wywiew", "address": 257, "input_type": "holding", "invalid_raw": 0xFFFF, "scale": 1, "precision": 1, "unit": "m3/h", "icon": "mdi:fan"},
     # Statusy i flagi
     {"name": "Rekuperator tryb pracy", "address": 4208, "input_type": "holding", "icon": "mdi:cog"},
     {"name": "Rekuperator speedmanual", "address": 4210, "input_type": "holding", "unit": "%", "icon": "mdi:speedometer"},
@@ -56,12 +56,59 @@ async def async_setup_entry(
         RekuCOPSensor(coordinator=coordinator, slave=slave, power_entity=power_entity),
     ])
 
+    # Input 22 is the ambient temperature (TO) per Thessla docs; the "PCB" sensor above
+    # reads the same register and is kept unchanged for existing users.
+    entities.append(ModbusGenericSensor(
+        coordinator=coordinator, slave=slave, name="Rekuperator Temperatura otoczenia",
+        address=22, input_type="input", invalid_raw=0x8000, scale=0.1, precision=1,
+        unit=UnitOfTemperature.CELSIUS, icon="mdi:home-thermometer",
+        unique_id=f"thessla_ambient_temperature_{slave}",
+    ))
+
+    # Actual bypass status, only on units that expose it.
+    if BYPASS_STATUS_ADDRESS in coordinator.safe_data.holding:
+        entities.append(RekuBypassStatusSensor(coordinator=coordinator, slave=slave))
+
     async_add_entities(entities)
+
+
+BYPASS_STATUS_ADDRESS = 4330  # bypassMode
+BYPASS_STATUS = {0: "nieaktywny", 1: "grzanie", 2: "chłodzenie"}
+
+
+class RekuBypassStatusSensor(SensorEntity):
+    """Actual bypass state (bypassMode, 4330): inactive / free heating / free cooling."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(BYPASS_STATUS.values())
+
+    def __init__(self, coordinator: ThesslaGreenCoordinator, slave: int):
+        self.coordinator = coordinator
+        self._attr_name = "Rekuperator Bypass status"
+        self._attr_unique_id = f"thessla_bypass_status_{slave}"
+        self._attr_icon = "mdi:valve"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, f"{slave}")},
+            "name": "Rekuperator Thessla",
+            "manufacturer": "Thessla Green",
+            "model": "Modbus Rekuperator",
+        }
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success
+
+    @property
+    def native_value(self):
+        return BYPASS_STATUS.get(self.coordinator.safe_data.holding.get(BYPASS_STATUS_ADDRESS))
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(self.coordinator.async_add_listener(self.async_write_ha_state))
 
 class ModbusGenericSensor(SensorEntity):
     """Representation of a standard Modbus sensor."""
 
-    def __init__(self, coordinator: ThesslaGreenCoordinator, name, address, input_type="holding", scale=1.0, precision=0, unit=None, icon=None, slave=1):
+    def __init__(self, coordinator: ThesslaGreenCoordinator, name, address, input_type="holding", scale=1.0, precision=0, unit=None, icon=None, slave=1, invalid_raw=None, unique_id=None):
         self.coordinator = coordinator
         self._address = address
         self._input_type = input_type
@@ -73,7 +120,9 @@ class ModbusGenericSensor(SensorEntity):
         self._attr_native_unit_of_measurement = unit
         self._attr_native_value = None
         self._attr_icon = icon
-        self._attr_unique_id = f"thessla_sensor_{slave}_{address}"
+        self._attr_unique_id = unique_id or f"thessla_sensor_{slave}_{address}"
+        # Raw value the unit uses for "no reading" (0x8000 temperature, 0xFFFF flow when CF is off)
+        self._invalid_raw = invalid_raw
 
         self._attr_device_info = {
             "identifiers": {(DOMAIN, f"{slave}")},
@@ -93,7 +142,7 @@ class ModbusGenericSensor(SensorEntity):
         else:
             raw_value = self.coordinator.safe_data.holding.get(self._address)
 
-        if raw_value is None:
+        if raw_value is None or raw_value == self._invalid_raw:
             return None
 
         # Konwersja na signed int16
@@ -193,7 +242,7 @@ class _BaseComputedSensor(SensorEntity):
 
     def _read_input_scaled(self, addr: int, scale: float, precision: int) -> float | None:
         raw = self.coordinator.safe_data.input.get(addr)
-        if raw is None:
+        if raw is None or raw == 0x8000:  # 0x8000 = no temperature reading
             return None
         if raw > 0x7FFF:
             raw -= 0x10000
@@ -201,7 +250,7 @@ class _BaseComputedSensor(SensorEntity):
 
     def _read_holding_scaled(self, addr: int, scale: float) -> float | None:
         raw = self.coordinator.safe_data.holding.get(addr)
-        if raw is None:
+        if raw is None or raw == 0xFFFF:  # 0xFFFF = flow unavailable (CF inactive)
             return None
         if raw > 0x7FFF:
             raw -= 0x10000

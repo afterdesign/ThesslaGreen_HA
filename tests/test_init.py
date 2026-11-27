@@ -9,8 +9,9 @@ from custom_components.thessla_green.const import DOMAIN
 
 from .conftest import SLAVE
 
-# The entity set users already have. Changing it breaks their dashboards and history.
-EXPECTED_UNIQUE_IDS = {
+# The entity set users already have. Removing or changing any of these breaks their
+# dashboards and history.
+ORIGINAL_UNIQUE_IDS = {
     # sensor
     "thessla_sensor_10_16", "thessla_sensor_10_17", "thessla_sensor_10_18",
     "thessla_sensor_10_19", "thessla_sensor_10_22", "thessla_sensor_10_256",
@@ -34,6 +35,16 @@ EXPECTED_UNIQUE_IDS = {
     # number
     "thessla_number_10_4210",
 }
+
+# Added later, alongside the originals.
+ADDED_UNIQUE_IDS = {
+    "thessla_binary_sensor_10_10",        # work confirmation output O1 (coil 10)
+    "thessla_ambient_temperature_10",     # input 22, ambient temperature (TO)
+}
+OPTIONAL_UNIQUE_IDS = {
+    "thessla_bypass_status_10",           # holding 4330, only when the unit has it
+}
+EXPECTED_UNIQUE_IDS = ORIGINAL_UNIQUE_IDS | ADDED_UNIQUE_IDS | OPTIONAL_UNIQUE_IDS
 
 
 def _device(hass, entry):
@@ -64,9 +75,10 @@ async def test_device_info_includes_firmware_and_serial(hass, setup_integration)
 async def test_unit_without_identity_registers_works_as_before(
     hass, fake_unit, config_entry
 ):
-    """Units that don't answer firmware/serial registers must behave unchanged."""
+    """Units without firmware/serial/bypass-status registers keep the original entities."""
     for address in (0x0000, 0x0001, 0x0004, *range(0x0018, 0x001E)):
         fake_unit.input.pop(address)
+    fake_unit.holding.pop(4330)
 
     config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(config_entry.entry_id)
@@ -74,7 +86,7 @@ async def test_unit_without_identity_registers_works_as_before(
 
     assert config_entry.state is ConfigEntryState.LOADED
     entities = er.async_entries_for_config_entry(er.async_get(hass), config_entry.entry_id)
-    assert {e.unique_id for e in entities} == EXPECTED_UNIQUE_IDS
+    assert {e.unique_id for e in entities} == ORIGINAL_UNIQUE_IDS | ADDED_UNIQUE_IDS
 
     device = _device(hass, config_entry)
     assert device.sw_version is None
