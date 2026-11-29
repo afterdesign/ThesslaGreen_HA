@@ -31,7 +31,8 @@ BINARY_SENSORS = [
 
     {"name": "Rekuperator Error", "address": 8193, "input_type": "holding", "device_class": "problem"},
     {"name": "Rekuperator fpx flaga", "address": 4192, "input_type": "holding", "icon_on": "mdi:flag", "icon_off": "mdi:flag-outline"},
-    {"name": "Rekuperator FPX tryb", "address": 4198, "input_type": "holding", "icon_on": "mdi:fan-alert", "icon_off": "mdi:fan"},
+    # 0x1066 antifreezStage is 0/1/2 (OFF/FPX1/FPX2): ON for any active stage, not only FPX1
+    {"name": "Rekuperator FPX tryb", "address": 4198, "input_type": "holding", "on_nonzero": True, "icon_on": "mdi:fan-alert", "icon_off": "mdi:fan"},
     {"name": "Rekuperator FPX zabezpieczenie termiczne", "address": 8208, "input_type": "holding", "device_class": "safety"},
     {"name": "Rekuperator lato zima", "address": 4209, "input_type": "holding", "icon_on": "mdi:sun-thermometer", "icon_off": "mdi:snowflake"},
     {"name": "Rekuperator Wymiana Filtrów", "address": 8444, "input_type": "holding", "icon_on": "mdi:air-filter", "icon_off": "mdi:fan-alert"},
@@ -73,6 +74,7 @@ class ModbusBinarySensor(BinarySensorEntity):
         icon_on: str | None = None,
         icon_off: str | None = None,
         on_value: int | None = None,
+        on_nonzero: bool = False,
     ):
         self.coordinator = coordinator
         self._attr_name = name
@@ -84,6 +86,8 @@ class ModbusBinarySensor(BinarySensorEntity):
 
         # Jeśli nie podano, przyjmij standard: 1 = ON
         self._on_value = 1 if on_value is None else on_value
+        # Multi-state registers (e.g. FPX stage 0/1/2): any non-zero value means ON
+        self._on_nonzero = on_nonzero
 
         self._attr_unique_id = f"thessla_binary_sensor_{slave}_{address}"
         self._attr_device_class = device_class
@@ -115,6 +119,8 @@ class ModbusBinarySensor(BinarySensorEntity):
             value = self.coordinator.safe_data.holding.get(self._address)
             if value is None:
                 return None
+            if self._on_nonzero:
+                return value != 0
             return value == self._on_value
 
         _LOGGER.error("Unknown input_type '%s' for %s", self._input_type, self._attr_name)

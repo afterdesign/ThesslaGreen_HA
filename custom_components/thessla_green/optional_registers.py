@@ -154,6 +154,8 @@ SENSORS: list[SensorDef] = [
     SensorDef("gwc_mode", "GWC status", "holding", 0x10A7, options={0: "nieaktywny", 1: "zima", 2: "lato"}, icon="mdi:earth"),
     SensorDef("stop_code", "Kod alarmu zatrzymującego", "holding", 0x1120, icon="mdi:alert-octagon", category=DIAG),
     SensorDef("required_temp", "Temperatura zadana KOMFORT", "holding", 0x1FFE, 0.5, 1, TEMP, "mdi:thermometer-check"),
+    # 0x1066 antifreezStage: 0 OFF, 1 FPX1, 2 FPX2 (the original "FPX tryb" binary sensor can only say on/off)
+    SensorDef("fpx_stage", "FPX stopień", "holding", 0x1066, options={0: "OFF", 1: "FPX1", 2: "FPX2"}, icon="mdi:snowflake-alert"),
     SensorDef("comfort_status", "KOMFORT status", "holding", 0x10D1, options={0: "nieaktywny", 1: "grzanie", 2: "chłodzenie"}, icon="mdi:sofa"),
     SensorDef("clock", "Zegar centrali", "holding", 0x0000, kind="clock", icon="mdi:clock-outline", category=DIAG),
     SensorDef("firmware_build", "Data kompilacji firmware", "input", 0x000E, kind="compile", icon="mdi:calendar", category=DIAG),

@@ -55,6 +55,20 @@ async def test_alarm_becomes_active(hass, fake_unit, setup_integration):
     assert _state(hass, "binary_sensor", "alarm_e100").state == "on"
 
 
+async def test_fpx_stage(hass, fake_unit, setup_integration):
+    """FPX stage shows OFF/FPX1/FPX2; the original "FPX tryb" binary is ON for FPX1 and FPX2."""
+    fpx_mode = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, "thessla_binary_sensor_10_4198")
+    assert _state(hass, "sensor", "fpx_stage").state == "OFF"
+    assert hass.states.get(fpx_mode).state == "off"
+
+    for raw, stage in ((1, "FPX1"), (2, "FPX2")):
+        fake_unit.holding[0x1066] = raw
+        await _coordinator(hass, setup_integration).async_refresh()
+        await hass.async_block_till_done()
+        assert _state(hass, "sensor", "fpx_stage").state == stage
+        assert hass.states.get(fpx_mode).state == "on"
+
+
 async def test_schedule_values(hass, setup_integration):
     assert _state(hass, "time", "schedule_summer_mon_1_start").state == "06:00:00"
     assert _state(hass, "time", "schedule_winter_sun_4_start").state == "22:00:00"

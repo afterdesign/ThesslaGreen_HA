@@ -43,6 +43,7 @@ ADDED_UNIQUE_IDS = {
     "thessla_opt_out_fan_power_10",       # coil 11 under its documented name
     "thessla_opt_comfort_status_10",      # 4305, KOMFORT status (already read before)
     "thessla_opt_erv_heater_active_10",   # 4704 (0x1260) ERV secondary heater, documented logic
+    "thessla_opt_fpx_stage_10",           # 4198 (0x1066) FPX stage OFF/FPX1/FPX2 (already read before)
 }
 OPTIONAL_UNIQUE_IDS = {
     "thessla_bypass_status_10",           # holding 4330, only when the unit has it
